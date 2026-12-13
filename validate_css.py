@@ -22,9 +22,10 @@ pages = sorted(f for f in os.listdir(ROOT) if f.endswith(".html"))
 
 html_classes = {}
 for p in pages:
-    raw = open(os.path.join(ROOT, p), "rb").read()
+    # 显式按 UTF-8 读入（照片库目录名是中文，不能让 lxml 猜编码）
+    text = open(os.path.join(ROOT, p), encoding="utf-8").read()
     # 同样剥离 HTML 注释
-    text = re.sub(rb"<!--.*?-->", b"", raw, flags=re.S)
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
     doc = LH.fromstring(text)
     for el in doc.iter():
         if not isinstance(el.tag, str):

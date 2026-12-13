@@ -24,6 +24,9 @@
   --nav-bg: #212121;
   --accent: #b08d57;
   --stream-w: 800px;
+  /* 客片卡片的统一比例：竖图（118% 高 = 宽:高 ≈ 1:1.18）。
+     分类卡片、分类页里的作品卡片、全部作品页都用它，避免有的横有的竖。 */
+  --card-ratio: 118%;
   --ease: cubic-bezier(0.215, 0.61, 0.355, 1);
 }
 
@@ -133,6 +136,24 @@ button {
   text-transform: uppercase;
   line-height: 1;
   margin-top: 3px;
+}
+
+/* 站标换成图片时（assets/images/首页/logo.*）：
+   整块替换「徽标 + 站名 + 英文」，高度对齐原来的文字排版 */
+.brand-logo {
+  display: block;
+  height: 41px;
+  width: auto;
+}
+
+/* 只换方形徽标时（assets/images/首页/标识.*），站名仍用文字 */
+.brand-mark-img {
+  display: block;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  margin-right: 14px;
+  object-fit: contain;
 }
 
 .nav-menu {
@@ -354,11 +375,24 @@ body.menu-open .drawer-mask {
   inset: 0;
 }
 
-.hero-media img {
+/* 首页大图：一张就是静态封面；多张时叠在一起交叉淡入淡出 */
+.hero-slides {
+  position: absolute;
+  inset: 0;
+}
+
+.hero-slide {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
   object-position: center 32%;
+  opacity: 0;
+  transition: opacity 0.9s var(--ease);
+}
+
+.hero-slide.is-active {
   opacity: 0.66;
   animation: heroZoom 18s var(--ease) forwards;
 }
@@ -369,6 +403,15 @@ body.menu-open .drawer-mask {
   }
   to {
     transform: scale(1);
+  }
+}
+
+/* 尊重系统「减少动态效果」：不轮播、不做缓慢缩放 */
+@media (prefers-reduced-motion: reduce) {
+  .hero-slide,
+  .hero-slide.is-active {
+    transition: none;
+    animation: none;
   }
 }
 
@@ -526,7 +569,7 @@ body.menu-open .drawer-mask {
 .cat-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
+  gap: 26px;
 }
 
 .cat-card {
@@ -538,7 +581,7 @@ body.menu-open .drawer-mask {
 
 .cat-card .thumb {
   position: relative;
-  padding-top: 118%;
+  padding-top: var(--card-ratio);
   overflow: hidden;
 }
 
@@ -582,13 +625,98 @@ body.menu-open .drawer-mask {
   letter-spacing: 3px;
 }
 
-.cat-card .cap span {
+.cat-card .cap .en {
   display: block;
   margin-top: 5px;
   font-size: 11px;
   letter-spacing: 2.4px;
   color: rgba(255, 255, 255, 0.62);
   text-transform: uppercase;
+}
+
+.cat-card .cap .cnt {
+  display: inline-block;
+  margin-top: 9px;
+  padding: 2px 9px;
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.45);
+}
+
+/* 分类卡片 → 该分类下的拍摄日期列表 */
+.cat-card {
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+.cat-card-main {
+  display: block;
+  position: relative;
+}
+
+/* 分类卡片只出「封面 + 分类名 + 数量」，不罗列里面的作品文件夹，
+   所以卡片下方不再需要 .cat-dates / .sub-item / .sub-more 那一套。 */
+
+.cat-card .cap .thumb-empty,
+.thumb-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #f2f2f2;
+  color: var(--ink-faint);
+  font-size: 13px;
+  letter-spacing: 1px;
+}
+
+/* 分类页：其它分类快速跳转 */
+.other-cats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 40px;
+  padding-bottom: 26px;
+  border-bottom: 1px solid var(--line);
+}
+
+.other-cats .chip-label {
+  font-size: 12px;
+  letter-spacing: 2px;
+  color: var(--ink-faint);
+  margin-right: 4px;
+}
+
+.chip {
+  display: inline-block;
+  padding: 6px 14px;
+  font-size: 13px;
+  color: var(--ink-soft);
+  border: 1px solid var(--line);
+  transition: all 0.3s var(--ease);
+}
+
+.chip:hover {
+  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.chip i {
+  font-style: normal;
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--ink-faint);
+}
+
+.chip:hover i {
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.chip.is-empty {
+  color: var(--ink-faint);
 }
 
 /* ---------- 6. 作品网格（首页精选 / 作品列表 / 更多作品） ---------- */
@@ -607,7 +735,7 @@ body.menu-open .drawer-mask {
 
 .work-item .frame {
   position: relative;
-  padding-top: 66.6667%; /* 参考站 cover_url_item: 3:2 */
+  padding-top: var(--card-ratio); /* 竖图，与分类卡片一致 */
   overflow: hidden;
 }
 
@@ -685,7 +813,7 @@ body.menu-open .drawer-mask {
 
 /* 作品列表页的标题/日期直接显示在图片下方 */
 .work-cell .frame {
-  padding-top: 66.6667%;
+  padding-top: var(--card-ratio); /* 竖图，与分类卡片一致 */
 }
 
 .work-cell .info {
@@ -1153,8 +1281,14 @@ body.menu-open .drawer-mask {
   margin: 0 auto;
   padding: 62px 40px 52px;
   display: grid;
-  grid-template-columns: 1.3fr 1fr 1.2fr 1fr;
+  /* 联系我们（含微信号） / 关注 / 微信二维码 三栏 */
+  grid-template-columns: 1.4fr 1fr 1fr;
   gap: 40px;
+}
+
+/* 「联系我们」栏里的微信号，与上面的英文小标题拉开距离 */
+.footer-col .fir-sub + .line {
+  margin-top: 18px;
 }
 
 .footer-col .fir-title {
@@ -1399,7 +1533,237 @@ body.lb-locked {
   transform: translate(-50%, 0);
 }
 
-/* ---------- 12. 返回顶部 ---------- */
+/* ---------- 12. 二维码占位 ----------
+   联系我们只在页脚出现一次（深色 .site-footer），
+   原先首页那个浅底 .contact 区块已移除，相关规则一并删除。
+   这里只保留页脚也会用到的二维码缺失占位。 */
+.qr-missing {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  width: 190px;
+  height: 190px;
+  background: #fff;
+  border: 1px dashed #cfcfcf;
+  color: var(--ink-faint);
+  font-size: 12.5px;
+  line-height: 1.9;
+  text-align: center;
+  padding: 10px;
+}
+
+/* ==========================================================================
+   访问密码门禁
+   ========================================================================== */
+
+/* 未解锁时隐藏正文，避免任何闪现 */
+[data-gate-content].is-locked {
+  display: none !important;
+}
+
+/* 带门禁的页面：给 body 一层深色底，避免遮罩半透明时透出白底 */
+body.has-gate {
+  background: #1c1c1c;
+}
+
+/* 会话已解锁时（head 里的早检查打了 gate-passed）恢复白底：
+   否则正文会以深色底 + 深色字渲染，整页都看不清。 */
+.gate-passed body.has-gate {
+  background: var(--bg);
+}
+
+/* 刷新时若会话已解锁（head 里的早检查打了 gate-passed），直接不显示遮罩 */
+.gate-passed .gate-overlay {
+  display: none !important;
+}
+
+.gate-passed [data-gate-content].is-locked {
+  display: block !important;
+}
+
+.gate-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(18, 18, 18, 0.82);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  transition: opacity 0.4s var(--ease), visibility 0.4s;
+}
+
+.gate-overlay.is-gone {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.gate-card {
+  position: relative;
+  width: 100%;
+  max-width: 372px;
+  background: #fff;
+  border-radius: 10px;
+  padding: 40px 34px 32px;
+  text-align: center;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.3);
+  animation: gateIn 0.45s var(--ease) both;
+}
+
+@keyframes gateIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.gate-icon {
+  width: 44px;
+  height: 44px;
+  margin: 0 auto 18px;
+  color: var(--accent);
+}
+
+.gate-icon svg {
+  width: 100%;
+  height: 100%;
+  fill: currentColor;
+}
+
+.gate-title {
+  font-size: 18px;
+  font-weight: 500;
+  letter-spacing: 2px;
+  color: var(--ink);
+}
+
+.gate-sub {
+  margin-top: 8px;
+  font-size: 12.5px;
+  letter-spacing: 0.5px;
+  color: var(--ink-faint);
+}
+
+/* 6 个数字格 */
+.gate-digits {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin: 26px 0 4px;
+  cursor: text;
+}
+
+.gate-digit {
+  width: 44px;
+  height: 54px;
+  line-height: 52px;
+  border: 1px solid #dcdcdc;
+  border-radius: 6px;
+  background: #fbfbfb;
+  font-size: 22px;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  color: var(--ink);
+  text-align: center;
+  transition: border-color 0.25s, background 0.25s;
+}
+
+.gate-digit.is-filled {
+  border-color: var(--accent);
+  background: #fff;
+}
+
+.gate-digits.is-busy .gate-digit {
+  color: #c4c4c4;
+  border-color: #e8e8e8;
+}
+
+/* 真正的输入框：透明覆盖在数字格之上，负责接收键盘与粘贴 */
+.gate-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+  font-size: 16px;
+  letter-spacing: 20px;
+  text-indent: 12px;
+  outline: none;
+  opacity: 0.01;
+}
+
+/* 错误提示 */
+.gate-error {
+  min-height: 20px;
+  margin-top: 12px;
+  font-size: 13px;
+  color: #d9534f;
+}
+
+.is-shake {
+  animation: gateShake 0.4s ease;
+}
+
+@keyframes gateShake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-8px);
+  }
+  40% {
+    transform: translateX(7px);
+  }
+  60% {
+    transform: translateX(-5px);
+  }
+  80% {
+    transform: translateX(3px);
+  }
+}
+
+.gate-wx {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  font-size: 12.5px;
+  color: var(--ink-mute);
+}
+
+.gate-wx .copy-inline {
+  margin-left: 6px;
+}
+
+@media (max-width: 400px) {
+  .gate-card {
+    padding: 32px 20px 26px;
+  }
+
+  .gate-digit {
+    width: 38px;
+    height: 48px;
+    line-height: 46px;
+    font-size: 19px;
+  }
+
+  .gate-digits {
+    gap: 5px;
+  }
+}
+
+/* ---------- 13. 返回顶部 ---------- */
 .to-top {
   position: fixed;
   right: 24px;
@@ -1451,7 +1815,124 @@ body.lb-locked {
   transform: none;
 }
 
-/* ---------- 14. 响应式 ---------- */
+/* ---------- 14. 两级分类 / 视频 / 分组标题 ---------- */
+
+/* 顶栏下拉里的作品数量 */
+.sub-menu .n {
+  float: right;
+  margin-left: 16px;
+  font-size: 11px;
+  color: var(--ink-faint);
+}
+
+.sub-menu a:hover .n {
+  color: rgba(255, 255, 255, 0.6);
+}
+
+/* 抽屉菜单：二级分类缩进 + 数量 */
+.nav-drawer .drawer-sub {
+  padding-left: 34px;
+  font-size: 13.5px;
+  opacity: 0.86;
+}
+
+.nav-drawer .n {
+  float: right;
+  font-size: 11px;
+  opacity: 0.45;
+}
+
+/* 全部作品页：顶层 / 二级两行筛选 */
+.filter-row + .filter-row {
+  margin-top: 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.filter-label {
+  display: inline-block;
+  margin: 0 4px 0 10px;
+  font-size: 12px;
+  letter-spacing: 1.5px;
+  color: var(--ink-faint);
+}
+
+.filter-row-sub .filter-item {
+  padding: 6px 18px;
+  font-size: 13px;
+}
+
+/* 二级分类的 chip 高亮（当前所在分类） */
+.chip.is-active {
+  color: var(--ink);
+  border-color: var(--accent);
+}
+
+/* 顶层分类页：二级分类卡片的组标题 */
+.group-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding-bottom: 16px;
+  margin-bottom: 26px;
+  border-bottom: 1px solid var(--line);
+}
+
+.group-head h2 {
+  font-size: 20px;
+  font-weight: 400;
+  letter-spacing: 3px;
+  color: var(--ink);
+}
+
+.group-head h2 .en {
+  display: block;
+  margin-top: 6px;
+  font-size: 11px;
+  letter-spacing: 2.4px;
+  color: var(--ink-faint);
+  text-transform: uppercase;
+}
+
+.group-more {
+  font-size: 13px;
+  color: var(--ink-faint);
+}
+
+.group-more:hover {
+  color: var(--accent);
+}
+
+/* 视频页 */
+.video-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  align-items: start;
+  gap: 26px;
+}
+
+.video-card {
+  background: #fff;
+  border: 1px solid var(--line);
+  padding: 10px;
+}
+
+.video-card video {
+  width: 100%;
+  display: block;
+  background: #000;
+}
+
+.video-card figcaption {
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--ink-mute);
+  word-break: break-all;
+}
+
+/* ---------- 15. 响应式 ---------- */
 @media (max-width: 1080px) {
   .cat-grid,
   .work-grid {
@@ -1459,8 +1940,9 @@ body.lb-locked {
   }
 
   .footer-cols {
-    grid-template-columns: repeat(2, 1fr);
-    gap: 36px;
+    /* 三栏在窄屏各占一列，避免「联系我们」被压得过窄 */
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 24px;
   }
 
   .more-grid {
@@ -1501,6 +1983,18 @@ body.lb-locked {
     flex: 0 0 32px;
     margin-right: 10px;
     font-size: 14px;
+  }
+
+  /* 图片站标同步缩小 */
+  .brand-logo {
+    height: 32px;
+  }
+
+  .brand-mark-img {
+    width: 32px;
+    height: 32px;
+    flex: 0 0 32px;
+    margin-right: 10px;
   }
 
   .brand-name {
@@ -1631,6 +2125,12 @@ body.lb-locked {
     grid-template-columns: 1fr;
   }
 
+  .qr-missing {
+    width: 168px;
+    height: 168px;
+    margin: 0 auto;
+  }
+
   .footer-address,
   .footer-bar {
     padding-left: 16px;
@@ -1651,6 +2151,20 @@ body.lb-locked {
   .to-top {
     right: 14px;
     bottom: 16px;
+  }
+
+  /* 视频单列，组标题换行 */
+  .video-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .group-head {
+    display: block;
+  }
+
+  .group-more {
+    display: inline-block;
+    margin-top: 10px;
   }
 }
 
@@ -1674,6 +2188,16 @@ body.lb-locked {
   .filter-item {
     padding: 6px 14px;
     font-size: 13px;
+  }
+
+  .filter-label {
+    display: block;
+    margin: 8px 0 2px;
+  }
+
+  .filter-row-sub .filter-item {
+    padding: 5px 12px;
+    font-size: 12.5px;
   }
 
   .more-grid {

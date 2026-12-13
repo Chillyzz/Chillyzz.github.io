@@ -25,7 +25,9 @@ docs = {}
 for p in pages:
     path = os.path.join(ROOT, p)
     raw = open(path, "rb").read()
-    doc = LH.fromstring(raw)
+    # 必须显式按 UTF-8 解析：照片库的目录名是中文，
+    # 交给 lxml 猜编码会当成 Latin-1，中文路径就全部对不上了。
+    doc = LH.fromstring(raw.decode("utf-8"))
     docs[p] = (doc, raw)
     ids = set()
     for el in doc.iter():

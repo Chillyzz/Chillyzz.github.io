@@ -1,0 +1,18 @@
+﻿# Python
+__pycache__/
+*.pyc
+
+# 压缩脚本的临时文件
+__compress_tmp.jpg
+__compress_probe.jpg
+
+# build.py 的备份（本地留档即可）
+*.bak-*
+
+# 导出的 PDF（体积大，需要时本地生成）
+导出/
+
+# 系统垃圾
+Thumbs.db
+desktop.ini
+.DS_Store

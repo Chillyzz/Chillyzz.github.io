@@ -264,7 +264,11 @@
     function apply(cat) {
       var shown = 0;
       cells.forEach(function (cell) {
-        var match = cat === "all" || cell.getAttribute("data-cat") === cat;
+        // cat 可能是顶层分类（aiqing），也可能是二级分类（aiqing/hunli）
+        var match =
+          cat === "all" ||
+          cell.getAttribute("data-cat") === cat ||
+          cell.getAttribute("data-sub") === cat;
         cell.style.display = match ? "" : "none";
         if (match) shown++;
       });
@@ -368,7 +372,7 @@
     }, 2200);
   }
 
-  /* ---------- 8. 社交按钮：复制微信号 / 提示未开通 ---------- */
+  /* ---------- 8. 社交按钮：有 data-copy 就复制，否则提示未开通 ---------- */
   function initSocial() {
     $$(".social-btn").forEach(function (btn) {
       btn.addEventListener("click", function () {
@@ -383,6 +387,24 @@
     });
   }
 
+  /* 页面里任何带 data-copy 的元素，点击即复制其值并提示 */
+  function initCopyButtons() {
+    $$("[data-copy]").forEach(function (btn) {
+      btn.addEventListener("click", function (e) {
+        e.preventDefault();
+        var val = btn.getAttribute("data-copy");
+        if (!val) return;
+        var old = btn.textContent;
+        copyText(val, "已复制：" + val);
+        btn.textContent = "已复制";
+        setTimeout(function () {
+          btn.textContent = old;
+        }, 1600);
+      });
+    });
+  }
+
+  /* 复制文本到剪贴板并提示（分享按钮与社交按钮共用） */
   function copyText(text, okMsg) {
     function fallback() {
       var ta = document.createElement("textarea");
@@ -414,21 +436,80 @@
     fallback();
   }
 
-  /* ---------- 9. 图片加载完成后淡入 ---------- */
+  /* ---------- 9. 首页大图轮播（每 5 秒换一张） ---------- */
+  function initHeroSlides() {
+    var wrap = $("[data-hero-slides]");
+    if (!wrap) return;
+
+    var slides = $$(".hero-slide", wrap);
+    if (slides.length < 2) return; // 只有一张就不用轮播
+
+    // 系统开了「减少动态效果」就不轮播，停在第一张（CSS 里也关掉了过渡）
+    var reduce =
+      window.matchMedia &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduce) return;
+
+    var INTERVAL = 5000;
+    var index = 0;
+    var timer = null;
+
+    function show(next) {
+      slides[index].classList.remove("is-active");
+      index = (next + slides.length) % slides.length;
+      slides[index].classList.add("is-active");
+    }
+
+    function start() {
+      if (timer) return;
+      timer = setInterval(function () {
+        show(index + 1);
+      }, INTERVAL);
+    }
+
+    function stop() {
+      if (!timer) return;
+      clearInterval(timer);
+      timer = null;
+    }
+
+    start();
+
+    // 切到后台就暂停：省流量，也避免回来时连跳好几张
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) {
+        stop();
+      } else {
+        start();
+      }
+    });
+  }
+
+  /* ---------- 10. 图片加载完成后淡入 ---------- */
   function initImageFade() {
     $$("img").forEach(function (img) {
-      if (img.complete) {
+      // 轮播图的显隐由 .hero-slide 的 CSS 控制，
+      // 这里再写 inline opacity 会把淡入淡出打架（所有图都变成不透明）。
+      if (img.classList.contains("hero-slide")) return;
+
+      function show() {
+        img.style.opacity = "1";
+      }
+
+      // 已经加载完（含浏览器缓存命中）就不做动画，直接显示
+      if (img.complete && img.naturalWidth > 0) {
         img.style.opacity = "";
         return;
       }
+
       img.style.opacity = "0";
       img.style.transition = "opacity .5s ease";
-      img.addEventListener("load", function () {
-        img.style.opacity = "1";
-      });
-      img.addEventListener("error", function () {
-        img.style.opacity = "1";
-      });
+      img.addEventListener("load", show);
+      img.addEventListener("error", show);
+
+      // 挂好监听后再查一次：图片可能在"判断 complete"和"挂监听"之间就加载完了，
+      // 那样 load 事件永远不会来，图片会一直隐形。这里补一次，消除竞态。
+      if (img.complete && img.naturalWidth > 0) show();
     });
   }
 
@@ -441,6 +522,8 @@
     initFilter();
     initShare();
     initSocial();
+    initCopyButtons();
+    initHeroSlides();
     initImageFade();
   }
 
