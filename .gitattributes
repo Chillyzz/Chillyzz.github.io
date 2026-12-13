@@ -1,0 +1,16 @@
+﻿# 批处理脚本必须保持 CRLF，否则 cmd.exe 解析 goto/label 会出错
+*.bat text eol=crlf
+
+# 图片和字体按二进制处理，不要做行尾转换
+*.jpg binary
+*.jpeg binary
+*.png binary
+*.mp4 binary
+*.pdf binary
+
+# 文本文件统一 LF 入库
+*.py text eol=lf
+*.js text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.md text eol=lf
