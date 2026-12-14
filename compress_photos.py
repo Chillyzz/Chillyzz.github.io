@@ -35,9 +35,30 @@ def human(n):
     return "%.2f GB" % (n / 1024.0 ** 3) if n > 1024 ** 3 else "%.1f MB" % (n / 1024.0 ** 2)
 
 
+WM_MARKER = "ZIYI-WM-v1"
+
+
+def _is_watermarked(path):
+    """
+    是否已经过「加水印」这一步。
+
+    为什么压缩要避开这类文件：压缩是重新编码且会丢掉 EXIF，
+    标记一旦被冲掉，下一次 add_watermark.py 就会认为是新图、再叠一层水印。
+    正常流程下加过水印的图已经很小（≤ 1.2 MB）本来就会被体积条件跳过，
+    这里再加一道保险，防止极端情况（加过水印但仍大于阈值）重复处理。
+    """
+    try:
+        from PIL import Image
+
+        return Image.open(path).getexif().get(0x010E) == WM_MARKER
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def collect(min_mb):
     """列出需要压缩的图片（按体积从大到小）。"""
     out = []
+    skipped_marked = 0
     for dirpath, dirnames, filenames in os.walk(IMG_DIR):
         dirnames[:] = [d for d in dirnames if not d.startswith(".")]
         for n in filenames:
@@ -51,7 +72,12 @@ def collect(min_mb):
                 continue
             if sz < min_mb * 1024 * 1024:
                 continue
+            if _is_watermarked(p):
+                skipped_marked += 1
+                continue
             out.append((p, sz))
+    if skipped_marked:
+        print("  另有 %d 张已加水印，跳过不压（避免冲掉水印标记）" % skipped_marked)
     out.sort(key=lambda x: -x[1])
     return out
 

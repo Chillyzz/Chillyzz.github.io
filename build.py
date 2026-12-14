@@ -2514,19 +2514,75 @@ def _snapshot_images():
     return snap
 
 
+def _pick_summary(text):
+    """从辅助脚本的输出里挑一行有信息量的摘要。"""
+    lines = [l.strip() for l in (text or "").splitlines() if l.strip()]
+    for key in ("完成", "没有需要", "共 "):
+        for l in lines:
+            if key in l:
+                return l
+    return lines[-1] if lines else ""
+
+
+def _run_helper(name, timeout=3600):
+    """跑同目录下的辅助脚本（compress_photos.py / add_watermark.py）。"""
+    import subprocess
+
+    path = os.path.join(ROOT, name)
+    if not os.path.exists(path):
+        return True, "(没有 %s，跳过)" % name
+    try:
+        r = subprocess.run(
+            [sys.executable, path],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return False, "运行出错：%s" % exc
+    return r.returncode == 0, _pick_summary((r.stdout or "") + (r.stderr or ""))
+
+
+def preprocess_photos(quiet=False):
+    """
+    生成页面前，先把新照片处理一遍：加水印 + 长边缩到 2000px。
+
+    用 add_watermark.py 一步完成（它自带原图备份），**不再调用 compress_photos.py**：
+    水印脚本本来就会把长边缩到 2000，先压到 2400 再缩到 2000 等于白做一次重编码，
+    画质还多损失一轮。compress_photos.py 保留为独立工具，需要单独压图时手动跑。
+
+    add_watermark.py 是幂等的（按 EXIF 标记 ZIYI-WM-v1 判断），
+    没有新照片时几乎不耗时，重复运行也不会加第二层水印。
+    仅由 `--watch` 和「重新生成站点.bat」调用；单独跑 `python build.py` 不会触发。
+    """
+    ok, summary = _run_helper("add_watermark.py")
+    if not quiet:
+        print("  加水印：%s %s" % ("✓" if ok else "✗", summary), flush=True)
+    elif not ok:
+        print("  ! 加水印失败：%s" % summary, flush=True)
+
+
 def watch(interval=2.0, open_browser=False):
     """
     每隔 interval 秒检查一次 assets/images，有变化就重新生成。
     Ctrl+C 退出。仅使用标准库，无额外依赖。
+
+    监听模式下，新增/修改照片时会先自动压缩 + 加水印，再生成页面。
     """
     print("=" * 64)
     print("监听模式：assets/images 有变化就自动重新生成")
+    print("（新照片会自动压缩 + 加水印）")
     print("按 Ctrl+C 退出")
     print("=" * 64)
 
-    def rebuild(reason):
+    def rebuild(reason, media_changed=True):
         msg = "\n%s 检测到变化：%s" % (time.strftime("%H:%M:%S"), reason)
         print(msg, flush=True)
+        if media_changed:
+            preprocess_photos(quiet=True)
         try:
             main()
         except SystemExit as e:
@@ -2534,7 +2590,7 @@ def watch(interval=2.0, open_browser=False):
                 print("  生成失败，等待目录变化…", flush=True)
         sys.stdout.flush()
 
-    rebuild("首次生成")
+    rebuild("首次生成", media_changed=True)
     snap = _snapshot_images()
     print("\n%s 已就绪，正在监听…" % time.strftime("%H:%M:%S"), flush=True)
 
@@ -2557,7 +2613,8 @@ def watch(interval=2.0, open_browser=False):
             if changed:
                 bits.append("修改 %d 个文件" % len(changed))
             snap = new_snap
-            rebuild("、".join(bits))
+            # 只有新增/修改才需要重新压缩和加水印；纯删除不用
+            rebuild("、".join(bits), media_changed=bool(added or changed))
             snap = _snapshot_images()
             print("%s 继续监听…" % time.strftime("%H:%M:%S"), flush=True)
     except KeyboardInterrupt:
