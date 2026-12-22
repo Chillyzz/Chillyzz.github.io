@@ -448,11 +448,11 @@ check("「联系我们」只作为页脚（深色）出现一次",
       "页脚标题 %d 个，正文重复标题 %d 个" % (len(in_footer), len(outside)))
 check("首页顺序：介绍 → 拍摄方式 → 作品分类 → 最新作品 → 页脚",
       all(k in idx for k in ("about", "why", "category", "featured"))
-      and idx["about"] < idx["why"] < idx["category"] < idx["featured"]
+      and 'id="selected"' not in home_nc and idx["about"] < idx["why"] < idx["category"] < idx["featured"]
       and footer_pos > idx["featured"],
       " → ".join(s for _, _, s in secs if s) or "(未能解析)")
-check("介绍文案位于「拍摄方式」之前",
-      intro_pos >= 0 and intro_pos < idx.get("why", 10 ** 9), "位置 %d" % intro_pos)
+check("介绍文案位于介绍区块",
+      intro_pos >= 0 and idx.get("about", 10 ** 9) < intro_pos < idx.get("why", 10 ** 9), "位置 %d" % intro_pos)
 
 footer_html_src = home_nc[footer_pos:] if footer_pos > 0 else ""
 check("页脚「关注」只保留小红书",
@@ -468,7 +468,7 @@ check("已移除「本站为静态演示站点…」文案", "静态演示站点
       "已移除" if "静态演示站点" not in home_nc else "仍存在")
 
 # ---------- 8b. 首页专用素材（封面 / 头像） ----------
-hero_src = home_doc.xpath('//div[contains(@class,"hero-media")]//img/@src')
+hero_src = home_doc.xpath('//section[@data-hero-slides]//img/@src')
 avatar_src = home_doc.xpath('//div[contains(@class,"about-avatar")]/img/@src')
 check("首页 Hero 有封面图", bool(hero_src), hero_src[0] if hero_src else "缺失")
 check("首页「工作室介绍」有头像", bool(avatar_src), avatar_src[0] if avatar_src else "缺失")
@@ -543,29 +543,34 @@ for g in video_groups:
           "封面=%s" % (cover if cover else "（占位：封面待上传）"))
 
 # ---------- 8b2. 首页大图轮播 ----------
-slide_srcs = home_doc.xpath('//div[@data-hero-slides]//img[contains(@class,"hero-slide")]/@src')
+slide_srcs = home_doc.xpath('//section[@data-hero-slides]//img[contains(@class,"hero-slide")]/@src')
 n_slides = len(DATA["hero_slides"])
 check("首页大图按扫描到的图片数量渲染",
       len(slide_srcs) == n_slides and n_slides >= 1,
       "页面 %d 张 / 扫描 %d 张" % (len(slide_srcs), n_slides))
-check("轮播图片顺序与文件名顺序一致",
+check("轮播顺序与配置一致",
       list(slide_srcs) == ["assets/images/%s" % s for s in DATA["hero_slides"]],
       " → ".join(s.split("/")[-1] for s in DATA["hero_slides"]))
-active = home_doc.xpath('//img[contains(@class,"hero-slide")][contains(@class,"is-active")]')
+active = home_doc.xpath('//a[contains(@class,"scene") and contains(@class,"is-active")]//img')
 check("第一张默认是显示状态（关掉 JS 也有封面）",
       len(active) == 1 and (active[0].get("src") or "") == (slide_srcs[0] if slide_srcs else None),
       "is-active: %s" % (active[0].get("src").split("/")[-1] if active else "无"))
 check("多张时才会轮播（单张保持静态）",
       "slides.length < 2" in js and "function initHeroSlides" in js,
       "main.js 里单张直接返回")
-check("轮播间隔为 5 秒",
-      "INTERVAL = 5000" in js and "setInterval" in js,
-      "main.js: INTERVAL = 5000")
+check("轮播读取模板间隔",
+      home_doc.xpath("//section[@data-hero-slides]/@data-interval") == [str(build.HERO_INTERVAL_MS)]
+      and "wrap.dataset.interval" in js and "setTimeout" in js,
+      str(build.HERO_INTERVAL_MS))
+check("首屏按独立目录展示，介绍使用双图",
+      slide_srcs == ["assets/images/" + path for path in build._hero_slides()]
+      and avatar_src == ["assets/images/" + DATA["avatar"], "assets/images/首页/轮播/3.jpg"],
+      str(avatar_src))
 check("轮播图不被图片淡入逻辑写 inline opacity",
       'classList.contains("hero-slide")' in js,
       "initImageFade 已排除 .hero-slide")
 check("轮播用 CSS 交叉淡入，且尊重「减少动态效果」",
-      ".hero-slide.is-active" in css
+      ".scene.is-active" in css and "transition:opacity" in css
       and "prefers-reduced-motion" in css,
       "style.css")
 

@@ -138,16 +138,19 @@ HOME_LOGO_NAMES = ("logo", "站标", "标志", "品牌标")
 HOME_MARK_NAMES = ("标识", "mark", "徽标", "方标")
 
 # --------------------------------------------------------------------------
-# 首页轮播：assets/images/首页/<轮播文件夹>/ 下放几张图，首页大图就轮播几张
-#
-#   assets/images/首页/轮播/1.jpg
-#   assets/images/首页/轮播/2.jpg   ← 每 5 秒换一张
-#   assets/images/首页/轮播/3.jpg
-#
-# 文件夹里只有 1 张（或没有这个文件夹）时，就退回用「封面.*」当静态封面。
-# --------------------------------------------------------------------------
-HOME_SLIDE_DIR_NAMES = ("轮播", "轮播图", "slides", "carousel", "banner")
-HERO_INTERVAL_MS = 5000
+# 首页/首屏轮播 内的图片按文件名自然排序，单张时静态展示。
+HOME_SLIDE_DIR_NAMES = ("首屏轮播",)
+HERO_INTERVAL_MS = 7500
+
+# 仅为可识别的原有作品保留题名和相册链接，不决定播放内容。
+HERO_TITLES = [
+    ('易与爱情/婚礼/2026-10-8-杭州/10-3 底片-129.jpg', 'Vows', '聚光之下'),
+    ('易与日常/新中式/旗袍-2026-6-29/20bf8966e5829ea68a61b41792094e40.jpg', 'Stillness', '庭院深处'),
+    ('易与胶片/2026-10-5-云栖/胶片-82.jpg', 'On Film', '云栖影记'),
+    ('易与街拍/上海豪车/mmexport1791599453434.jpg', 'Street', '上海街头'),
+    ('易与爱情/求婚/2026-9-15-游艇/mmexport1791600977538.jpg', 'After Dark', '夜航'),
+    ('易与爱情/婚礼/2026-5-24/DSC01509.jpg', 'Portrait', '出发之前'),
+]
 
 # --------------------------------------------------------------------------
 # 视频封面：放在视频分类目录下的「封面」子文件夹里
@@ -1323,6 +1326,7 @@ def footer_html():
     return """  <!-- 页脚 -->
   <footer class="site-footer" id="contact">
     <div class="footer-top">
+      <p class="signoff">Get in touch <span>联系摄影师</span></p>
       <div class="footer-cols">
         <div class="footer-col">
           <p class="fir-title">联系我们</p>
@@ -1439,8 +1443,9 @@ def gate_overlay_html():
     return """  <!-- 访问密码 -->
   <div class="gate-overlay" role="dialog" aria-modal="true" aria-labelledby="gateTitle">
     <div class="gate-card">
+      <div class="gate-brand">ZIYI<small>PRIVATE COLLECTION</small></div>
       <div class="gate-icon">{lock_icon}</div>
-      <h2 class="gate-title" id="gateTitle">请输入访问密码</h2>
+      <h2 class="gate-title" id="gateTitle">紫易摄影工作室</h2>
       <p class="gate-sub">本站为私人作品集，请输入 6 位数字密码</p>
 
       <div class="gate-digits" id="gateDigits">
@@ -1644,50 +1649,57 @@ def build_index(data):
         for t, d in stories
     )
 
-    # 首页大图：一张就是静态封面；多张则交给 main.js 每 5 秒轮播一次
-    # （第一张带 is-active，所以关掉 JS 也能看到封面）
+    frames = []
+    import filecmp
+    from html import escape
+    labels = {path: (en, cn) for path, en, cn in HERO_TITLES}
+    candidates = {}
+    for album in data["all_albums"]:
+        for path in album["images"]:
+            if path in labels:
+                candidates[path] = album
     slides = data["hero_slides"]
-    if slides:
-        slide_items = []
-        for i, img in enumerate(slides):
-            slide_items.append(
-                '<img class="hero-slide%s" src="assets/images/%s" alt="%s"%s loading="%s">'
-                % (
-                    " is-active" if i == 0 else "",
-                    img,
-                    BRAND["name"] if i == 0 else "",
-                    ' fetchpriority="high"' if i == 0 else "",
-                    "eager" if i == 0 else "lazy",
-                )
-            )
-        hero_block = '<div class="hero-slides" data-hero-slides>\n          %s\n        </div>' % (
-            "\n          ".join(slide_items)
-        )
-    else:
-        hero_block = ""
-    about_img = data["avatar"] or data["hero"]
+    for i, img in enumerate(slides):
+        url, category, en, cn = "works.html", BRAND["name"], "Ziyi", "摄影作品"
+        for original, album in candidates.items():
+            if filecmp.cmp(os.path.join(IMG_DIR, img), os.path.join(IMG_DIR, original), shallow=False):
+                url, category = album["url"], album["group_name"]
+                en, cn = labels[original]
+                break
+        action = "浏览作品" if url == "works.html" else "进入影集"
+        img = escape(img.replace("%", "%25").replace("#", "%23"))
+        active = "is-active" if not i else ""
+        loading = 'fetchpriority="high"' if not i else 'loading="lazy"'
+        frames.append(f"""
+        <a href="{url}" class="scene {active}" aria-hidden="{str(bool(i)).lower()}" tabindex="{-1 if i else 0}">
+          <picture>
+            <img class="hero-slide" src="assets/images/{img}" alt="{category} · {cn}" {loading}>
+          </picture>
+          <span class="caption"><small>{category}　 /　 {cn}</small>
+            <strong>{en}</strong><span>{action}　⟶</span>
+          </span>
+        </a>""")
+    hero_block = "".join(frames)
+    portraits = [data["avatar"] or data["hero"], HOME_DIR_NAME + "/轮播/3.jpg"]
+    about_images = "".join(
+        '<img src="assets/images/%s" alt="%s" loading="lazy">' % (photo, alt)
+        for photo, alt in zip(portraits, ["紫易摄影师头像", "摄影师在山间"])
+        if photo and os.path.isfile(os.path.join(IMG_DIR, photo))
+    )
 
     body = """{head}
 {nav}
   <main>
-    <!-- Hero -->
-    <section class="hero">
-      <div class="hero-media">
-        {hero_block}
+    <section class="hero" data-hero-slides data-interval="{interval}" aria-label="代表作品">
+      <h1 class="sr-only">{brand}</h1>
+      {hero_block}
+      <div class="film-controls">
+        <button aria-label="上一张" data-step="-1">←</button>
+        <span class="position">01</span><i></i><span>{total:02}</span>
+        <button aria-label="下一张" data-step="1">→</button>
+        <button class="play" aria-label="暂停轮播">Ⅱ</button>
       </div>
-      <div class="hero-inner">
-        <p class="hero-eyebrow">{en} · PHOTOGRAPHY</p>
-        <h1 class="hero-title">{brand}</h1>
-        <span class="hero-divider"></span>
-        <p class="hero-slogan">{slogan}</p>
-        <div class="hero-actions">
-          <a class="btn btn-solid" href="#category">浏览作品</a>
-          <a class="btn" href="#contact">联系我们</a>
-        </div>
-      </div>
-      <span class="scroll-hint" aria-hidden="true"></span>
     </section>
-
     <!-- ① 顶部：工作室介绍 -->
     <section class="about" id="about">
       <div class="section">
@@ -1709,6 +1721,7 @@ def build_index(data):
       </div>
     </section>
 
+
     <!-- ② 拍摄方式 -->
     <section class="section" id="why">
       <div class="section-head reveal">
@@ -1721,14 +1734,14 @@ def build_index(data):
       </div>
     </section>
 
-    <!-- ③ 作品展示：分类 -->
-    <section class="section" id="category" style="background:#fafafa;max-width:none">
+\n    <!-- ③ 作品展示：分类 -->
+    <section class="section" id="category">
       <div style="max-width:1320px;margin:0 auto">
         <div class="section-head reveal">
-          <p class="en">Categories</p>
+          <p class="en">Collections</p>
           <h2>作品分类</h2>
           <span class="bar"></span>
-          <p>{cat_summary}</p>
+
         </div>
         <div class="cat-grid">
 {cat_cards}
@@ -1759,6 +1772,7 @@ def build_index(data):
         head=head,
         nav=nav_html(data, page="home"),
         hero_block=hero_block,
+        total=len(frames), interval=HERO_INTERVAL_MS,
         en=BRAND["en"],
         brand=BRAND["name"],
         slogan=BRAND["slogan"],
@@ -1767,10 +1781,7 @@ def build_index(data):
         latest=latest,
         latest_stats=latest_stats,
         story_html=story_html,
-        about_img_tag=(
-            '<img src="assets/images/%s" alt="%s摄影师" loading="lazy">' % (about_img, BRAND["name"])
-            if about_img else ""
-        ),
+        about_img_tag=about_images,
         intro=BRAND["intro"],
         wechat=BRAND["wechat"],
         cat_names=" / ".join(g["name"] for g in data["groups"]),
@@ -2151,6 +2162,18 @@ def build_album(album, data):
                 lazy="eager" if i == 1 else "lazy",
             )
         )
+    # 连续竖幅成对展示，落单的照片保留完整构图。
+    pending = None
+    for idx, size in enumerate(album["sizes"][:len(stream_items)]):
+        if not size or size[0] >= size[1]:
+            pending = None
+        elif pending is None:
+            pending = idx
+            stream_items[idx] = stream_items[idx].replace('class="stream-item"', 'class="stream-item portrait"')
+        else:
+            stream_items[pending] = stream_items[pending].replace('stream-item portrait', 'stream-item pair')
+            stream_items[idx] = stream_items[idx].replace('class="stream-item"', 'class="stream-item pair"')
+            pending = None
     stream_html = "\n".join(stream_items)
 
     # 更多作品：同二级分类的优先，其次同顶层分类，最后从全站补，最多 5 个
@@ -2198,7 +2221,6 @@ def build_album(album, data):
         </p>
       </div>
 
-      <!-- 单列图片流 -->
       <div class="stream-body">
 {stream_html}
       </div>
@@ -2700,13 +2722,13 @@ def main():
     # ---- 首页素材现状 ----
     n_slides = len(data["hero_slides"])
     if n_slides > 1:
-        print("  首页大图: %d 张轮播，每 %d 秒换一张" % (n_slides, HERO_INTERVAL_MS // 1000))
+        print("  首页大图: %d 张轮播，每 %g 秒换一张" % (n_slides, HERO_INTERVAL_MS / 1000))
         for s in data["hero_slides"]:
             print("    - %s" % s)
     elif n_slides == 1:
         print("  首页大图: %s（只有 1 张，静态显示）" % data["hero_slides"][0])
         print("    想做成轮播：往 assets/images/%s/%s/ 里再放几张，每 %d 秒切一张。"
-              % (HOME_DIR_NAME, HOME_SLIDE_DIR_NAMES[0], HERO_INTERVAL_MS // 1000))
+              % (HOME_DIR_NAME, HOME_SLIDE_DIR_NAMES[0], HERO_INTERVAL_MS / 1000))
     else:
         print("  ! 首页大图没有可用图片，首屏会没有底图")
         print("    放一张 assets/images/%s/封面.jpg，或多张放进 %s/ 做成轮播"

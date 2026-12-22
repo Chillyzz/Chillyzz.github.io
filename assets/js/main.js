@@ -64,126 +64,340 @@
   }
 
   /* ---------- 2. 图片灯箱 ---------- */
-  function initLightbox() {
-    // 只把 <img data-lightbox> 当作可浏览的图，避免把放大镜按钮重复计入
-    var items = $$("img[data-lightbox]");
-    if (!items.length) return;
+  // 位置以照片为单位，跨越首尾时保持连续。只挂载可见的几张照片。
+  function createFilmRail(rail, images, choose, expand, pause, reduced) {
+    const count = images.length;
+    const wrap = n => ((n % count) + count) % count;
+    const cards = new Map();
+    const ratios = images.map(img =>
+      +img.getAttribute("width") / +img.getAttribute("height") || 0);
+    const glow = $(".rail-glow", rail);
+    let position = 0, target = 0, animation = 0, drag, suppressClick = false;
+    let width = 0, height = 0, wheelTimer;
+    const stride = () => Math.max(110, Math.min(width * .49, height * .68, 390));
 
-    var box = document.createElement("div");
-    box.className = "lightbox";
-    box.setAttribute("role", "dialog");
-    box.setAttribute("aria-modal", "true");
-    box.setAttribute("aria-label", "图片浏览");
-    box.innerHTML =
-      '<button class="lb-close" type="button" aria-label="关闭">×</button>' +
-      '<button class="lb-prev" type="button" aria-label="上一张">‹</button>' +
-      '<button class="lb-next" type="button" aria-label="下一张">›</button>' +
-      '<img alt="">' +
-      '<div class="lb-counter"></div>';
-    document.body.appendChild(box);
-
-    var imgEl = $("img", box);
-    var counter = $(".lb-counter", box);
-    var index = 0;
-    var lastFocus = null;
-
-    // 收集可浏览的图片地址与说明
-    var shots = items.map(function (img) {
-      return {
-        src: img.getAttribute("src") || "",
-        alt: img.getAttribute("alt") || ""
+    function cardAt(slot) {
+      if (cards.has(slot)) return cards.get(slot);
+      const i = wrap(slot);
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "film-card";
+      // 前后按钮和胶片条提供键盘访问，避免焦点落在屏幕外的照片。
+      card.tabIndex = -1;
+      const image = new Image();
+      image.alt = "";
+      image.draggable = false;
+      if (!ratios[i]) image.onload = () => {
+        ratios[i] = image.naturalWidth / image.naturalHeight;
+        paint();
       };
+      image.src = images[i].src;
+      card.append(image);
+      card.onclick = () => slot === target ? expand() : choose(i);
+      rail.append(card);
+      cards.set(slot, card);
+      return card;
+    }
+
+    function paint() {
+      if (!width || !height) return;
+      const center = Math.round(position);
+      const radius = count === 1 ? 0 : count <= 4 ? 1 : 2;
+      const maxWidth = width * (count === 1 ? .96 : width < 700 ? .74 : .64);
+      const cardWidth = slot => Math.min(maxWidth, height * .87 * (ratios[wrap(slot)] || .75));
+      const left = Math.floor(position);
+      const middleWidth = cardWidth(left) + (cardWidth(left+1)-cardWidth(left)) * (position-left);
+      for (const [slot, card] of cards) {
+        if (Math.abs(slot-center) > radius) {
+          card.remove();
+          cards.delete(slot);
+        }
+      }
+      for (let slot = center-radius; slot <= center+radius; slot++) {
+        const card = cardAt(slot);
+        const delta = slot-position, d = Math.abs(delta), sign = Math.sign(delta);
+        const side = Math.min(d, 1), outer = Math.max(0, d-1);
+        const w = cardWidth(slot);
+        const shift = middleWidth * .5 + w * .27 + Math.min(width*.027, 34);
+        const x = sign * (side * shift + outer * Math.min(width * .165, height * .46));
+        const angle = reduced.matches ? 0 : -sign * (side * 34 + outer * 8);
+        const scale = 1 - side * .21 - outer * .14;
+        const selected = slot === target;
+        card.style.width = w+"px";
+        card.style.height = w/(ratios[wrap(slot)] || .75)+"px";
+        card.style.zIndex = Math.round(100-d*30);
+        card.style.transform = "translate(-50%,-50%) translateX("+x+"px) perspective(1150px) rotateY("+angle+"deg) scale("+scale+")";
+        card.style.opacity = Math.max(0,Math.min(1,(radius+.5-d)*2));
+        card.style.setProperty("--shade", Math.min(.8,side*.42 + outer*.24));
+        if (card.classList.contains("current") !== selected || !card.hasAttribute("aria-label")) {
+          card.classList.toggle("current",selected);
+          card.tabIndex = selected ? 0 : -1;
+          card.setAttribute("aria-label",(selected ? "沉浸看图，" : "选中") + "第"+(wrap(slot)+1)+"张");
+        }
+      }
+    }
+
+    function resize() {
+      width = rail.clientWidth;
+      height = rail.clientHeight;
+      paint();
+    }
+    if ("ResizeObserver" in window) new ResizeObserver(resize).observe(rail);
+    else window.addEventListener("resize",resize);
+
+    function focus(index, instant = false) {
+      clearTimeout(wheelTimer);
+      cancelAnimationFrame(animation);
+      drag = null;
+      rail.classList.remove("pulling");
+      // 选最短方向，包括从最后一张向前滑至第一张。
+      target = index + Math.round((position-index)/count)*count;
+      if (glow.src !== images[index].src) glow.src = images[index].src;
+      if (!width) resize();
+      const from = position;
+      if (instant || reduced.matches || Math.abs(target-from) > 3 || from === target) {
+        position = target;
+        paint();
+        return;
+      }
+      const start = performance.now();
+      function settle(now) {
+        const t = Math.min(1,Math.max(0,(now-start)/440));
+        position = from + (target-from) * (1-Math.pow(1-t,4));
+        paint();
+        if (t < 1) animation = requestAnimationFrame(settle);
+      }
+      animation = requestAnimationFrame(settle);
+    }
+    rail.addEventListener("pointerdown", e => {
+      if (!e.isPrimary || e.button !== 0 || count < 2) return;
+      suppressClick = false;
+      drag = {id:e.pointerId, x:e.clientX, y:e.clientY, time:e.timeStamp, start:position};
     });
-
-    function render() {
-      var shot = shots[index];
-      if (!shot) return;
-      imgEl.setAttribute("src", shot.src);
-      imgEl.setAttribute("alt", shot.alt);
-      counter.textContent = index + 1 + " / " + shots.length;
-      var multi = shots.length > 1;
-      $(".lb-prev", box).style.display = multi ? "" : "none";
-      $(".lb-next", box).style.display = multi ? "" : "none";
-      counter.style.display = multi ? "" : "none";
+    rail.addEventListener("pointermove", e => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX-drag.x;
+      if (!drag.active) {
+        if (Math.abs(dx)<6) return;
+        if (Math.abs(dx)<Math.abs(e.clientY-drag.y)) { drag=null; return; }
+        pause();
+        clearTimeout(wheelTimer);
+        cancelAnimationFrame(animation);
+        drag.active = suppressClick = true;
+        rail.setPointerCapture(e.pointerId);
+        rail.classList.add("pulling");
+      }
+      position = drag.start - dx/stride();
+      paint();
+    });
+    function finish(e) {
+      // 手机触摸从照片移交给轨道时，子元素也会冒泡一次 lostpointercapture。
+      if (e.type === "lostpointercapture" && e.target !== rail) return;
+      if (!drag || drag.id !== e.pointerId) return;
+      const gesture = drag;
+      drag = null;
+      if (!gesture.active) return;
+      rail.classList.remove("pulling");
+      if (e.type !== "pointerup") return focus(wrap(target));
+      const dx = gesture.x-e.clientX;
+      const velocity = dx / Math.max(55,e.timeStamp-gesture.time);
+      const coast = Math.max(-.4,Math.min(.4,velocity*.62));
+      let dest = Math.round(position + coast);
+      if (dest === target && Math.abs(dx)>Math.min(50,stride()*.24)) dest += Math.sign(dx);
+      choose(wrap(dest));
     }
+    ["pointerup","pointercancel","lostpointercapture"].forEach(type => rail.addEventListener(type,finish));
+    rail.addEventListener("click", e => {
+      if (!suppressClick || !e.detail) return;
+      e.preventDefault();
+      e.stopPropagation();
+      suppressClick = false;
+    },true);
+    // 只接管横向触控板滚动，纵向滚动和浏览器缩放保持原样。
+    rail.addEventListener("wheel",e => {
+      if (e.ctrlKey || count < 2 || drag || Math.abs(e.deltaX)<=Math.abs(e.deltaY)) return;
+      e.preventDefault();
+      pause();
+      cancelAnimationFrame(animation);
+      position += e.deltaX * (e.deltaMode === 1 ? 16 : 1) / stride();
+      paint();
+      clearTimeout(wheelTimer);
+      wheelTimer = setTimeout(() => choose(wrap(Math.round(position))),110);
+    },{passive:false});
+    return focus;
+  }
 
-    function open(i) {
-      index = i;
-      lastFocus = document.activeElement;
-      render();
-      box.classList.add("is-open");
+  function initLightbox() {
+    const items = $$("img[data-lightbox]");
+    const list = $(".stream-body");
+    if (!items.length || !list) return;
+    const stream = list.parentElement;
+    const modes = document.createElement("div");
+    modes.className = "view-modes";
+    modes.setAttribute("role","group");
+    modes.setAttribute("aria-label","浏览模式");
+    modes.innerHTML = '<button>放映</button><button>故事</button>';
+    list.before(modes);
+    const dialog = document.createElement("dialog");
+    dialog.className = "screen-dialog";
+    dialog.setAttribute("aria-label", "沉浸看图");
+    document.body.append(dialog);
+    const reel = document.createElement("section");
+    reel.setAttribute("aria-label", "影集放映");
+    reel.className = "reel";
+    reel.innerHTML = `
+      <div class="projection">
+        <div class="film-rail" role="group" aria-label="左右拖动选片，点击中间照片放大">
+          <img class="rail-glow" alt="" draggable="false">
+        </div>
+        <button class="wing back" aria-label="上一张"><span>←</span></button>
+        <button class="screen" aria-label="沉浸看图"></button>
+        <button class="wing forward" aria-label="下一张"><span>→</span></button>
+      </div>
+      <div class="deck">
+        <div class="reading"><output aria-live="polite"></output><div><i></i></div></div>
+        <div class="frames" aria-label="照片缩略图"></div>
+        <div class="tools">
+          <button class="auto"></button>
+          <button class="expand" aria-label="沉浸看图" title="沉浸看图">
+            <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 8V2H8M12 2H18V8M18 12V18H12M8 18H2V12"/></svg>
+          </button>
+          <button class="exit" aria-label="关闭" title="关闭">×</button>
+        </div>
+      </div>`;
+    list.before(reel);
+    const screen = $(".screen", reel), strip = $(".frames", reel);
+    const auto = $(".auto", reel), exit = $(".exit", reel);
+    const count = items.length;
+    let index = 0, mode = 0, timer, playing = false, origin, touch;
+    const pad = n => String(n).padStart(2,"0");
+    const wrap = n => (n + count) % count;
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+    if (count === 1) reel.classList.add("single");
+    const focusRail = createFilmRail($(".film-rail",reel), items, jump,
+      () => open(index), () => play(false), reduced);
+    function play(on) {
+      clearTimeout(timer);
+      playing = on && count > 1 && !document.hidden;
+      auto.textContent = playing ? "Ⅱ  暂停" : "▷  播放";
+      auto.setAttribute("aria-pressed", String(playing));
+      if (playing) timer = setTimeout(() => { show(index+1); play(true); }, 5000);
+    }
+    function show(n) {
+      const direction = n < index ? -1 : 1;
+      index = wrap(n);
+      if (dialog.open) {
+        const photo = new Image();
+        photo.alt = items[index].alt;
+        photo.src = items[index].src;
+        screen.classList.remove("magnified");
+        screen.setAttribute("aria-label", dialog.open ? "放大照片" : "沉浸看图");
+        screen.replaceChildren(photo);
+        if (!reduced.matches) photo.animate([
+          {opacity:.35, transform:"translateX("+direction*24+"px) scale(.98)"},
+          {opacity:1, transform:"none"}
+        ], {duration:420,easing:"cubic-bezier(.2,.7,.2,1)"});
+      } else {
+        focusRail(index);
+      }
+      $("output", reel).textContent = pad(index+1)+" / "+pad(count);
+      $(".reading i", reel).style.width = (index+1)*100/count+"%";
+      const focused = strip.contains(document.activeElement);
+      const width = Math.min(count, 7);
+      const first = Math.min(Math.max(index-3,0), count-width);
+      strip.replaceChildren();
+      for (let k=first; k<first+width; k++) {
+        const btn = document.createElement("button");
+        const thumb = new Image();
+        thumb.src = items[k].src;
+        thumb.alt = "";
+        btn.append(thumb);
+        btn.setAttribute("aria-label", "第"+(k+1)+"张");
+        btn.setAttribute("aria-current", String(k===index));
+        btn.onclick = () => jump(k);
+        strip.append(btn);
+      }
+      if (focused) strip.children[index-first].focus({preventScroll:true});
+    }
+    function jump(n) { play(false); show(n); }
+    function open(n) {
+      origin = document.activeElement;
+      focusRail(n, true);
+      dialog.append(reel);
+      dialog.showModal();
       document.body.classList.add("lb-locked");
-      $(".lb-close", box).focus();
+      jump(n);
+      exit.focus();
     }
-
-    function close() {
-      box.classList.remove("is-open");
+    dialog.onclose = () => {
+      play(false);
       document.body.classList.remove("lb-locked");
-      if (lastFocus && lastFocus.focus) lastFocus.focus();
+      list.before(reel);
+      screen.replaceChildren();
+      screen.classList.remove("magnified");
+      if (mode) reel.hidden = true;
+      else { focusRail(index, true); show(index); }
+      if (origin && origin.matches(".film-card")) origin = $(".film-card.current", reel);
+      if (origin) origin.focus({preventScroll:true});
+    };
+    function select(next) {
+      mode = next;
+      play(false);
+      stream.classList.toggle("projecting", !mode);
+      reel.hidden = !!mode;
+      $$("button", modes).forEach((b,k) => b.setAttribute("aria-pressed",String(mode===k)));
+      if (mode) focusRail(index, true);
+      else show(index);
     }
-
-    function step(delta) {
-      if (shots.length < 2) return;
-      index = (index + delta + shots.length) % shots.length;
-      render();
-    }
-
-    items.forEach(function (img, i) {
-      img.style.cursor = "zoom-in";
-      img.addEventListener("click", function () {
-        open(i);
-      });
-      // 同一张图右上角的放大镜按钮，绑定到同一个索引
-      var wrap = img.closest(".stream-item");
-      var btn = wrap ? wrap.querySelector(".zoom") : null;
-      if (btn) {
-        btn.addEventListener("click", function (e) {
-          e.preventDefault();
-          e.stopPropagation();
-          open(i);
-        });
+    $$("button",modes).forEach((b,k) => b.onclick = () => select(k));
+    items.forEach((img,i) => {
+      img.onclick = () => { reel.hidden = false; open(i); };
+      $(".zoom",img.parentElement).onclick = img.onclick;
+    });
+    $(".back",reel).onclick = () => jump(index-1);
+    $(".forward",reel).onclick = () => jump(index+1);
+    $(".expand",reel).onclick = () => open(index);
+    exit.onclick = () => dialog.close();
+    auto.onclick = () => { screen.classList.remove("magnified"); play(!playing); };
+    screen.onclick = e => {
+      if (!dialog.open) return open(index);
+      play(false);
+      const r = $("img",screen).getBoundingClientRect();
+      const x = e.detail ? (e.clientX-r.left)/r.width : .5;
+      const y = e.detail ? (e.clientY-r.top)/r.height : .5;
+      const zoom = screen.classList.toggle("magnified");
+      screen.setAttribute("aria-label",zoom ? "还原照片" : "放大照片");
+      if (zoom) {
+        screen.scrollLeft = x*screen.scrollWidth-screen.clientWidth/2;
+        screen.scrollTop = y*screen.scrollHeight-screen.clientHeight/2;
+      }
+    };
+    const stage = $(".projection",reel);
+    stage.addEventListener("touchstart",e => {
+      touch = dialog.open && e.touches.length===1 && !screen.classList.contains("magnified") ? e.touches[0] : null;
+    },{passive:true});
+    stage.addEventListener("touchend",e => {
+      if (!touch) return;
+      const dx = e.changedTouches[0].clientX-touch.clientX;
+      if (Math.abs(dx)>45 && Math.abs(dx)>Math.abs(e.changedTouches[0].clientY-touch.clientY)) {
+        if (e.cancelable) e.preventDefault();
+        jump(index+(dx<0 ? 1 : -1));
+      }
+      touch = null;
+    },{passive:false});
+    document.addEventListener("keydown",e => {
+      if (e.altKey || e.ctrlKey || e.metaKey || document.body.matches(".has-gate,.menu-open")) return;
+      if (!dialog.open && (mode || reel.getBoundingClientRect().bottom<100)) return;
+      if (e.key==="ArrowLeft" || e.key==="ArrowRight") {
+        e.preventDefault();
+        jump(index+(e.key==="ArrowLeft" ? -1 : 1));
       }
     });
-
-    $(".lb-close", box).addEventListener("click", close);
-    $(".lb-prev", box).addEventListener("click", function () {
-      step(-1);
-    });
-    $(".lb-next", box).addEventListener("click", function () {
-      step(1);
-    });
-
-    // 点击背景关闭（点图片本身不关）
-    box.addEventListener("click", function (e) {
-      if (e.target === box) close();
-    });
-
-    document.addEventListener("keydown", function (e) {
-      if (!box.classList.contains("is-open")) return;
-      if (e.key === "Escape") close();
-      else if (e.key === "ArrowLeft") step(-1);
-      else if (e.key === "ArrowRight") step(1);
-    });
-
-    // 触摸滑动
-    var startX = null;
-    box.addEventListener(
-      "touchstart",
-      function (e) {
-        startX = e.changedTouches[0].clientX;
-      },
-      { passive: true }
-    );
-    box.addEventListener(
-      "touchend",
-      function (e) {
-        if (startX === null) return;
-        var dx = e.changedTouches[0].clientX - startX;
-        if (Math.abs(dx) > 46) step(dx > 0 ? -1 : 1);
-        startX = null;
-      },
-      { passive: true }
-    );
+    document.addEventListener("visibilitychange", () => { if (document.hidden) play(false); });
+    if ("IntersectionObserver" in window) new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting && !dialog.open) play(false);
+    }).observe(reel);
+    select(0);
   }
 
   /* ---------- 3. 滚动淡入 ---------- */
@@ -438,59 +652,66 @@
 
   /* ---------- 9. 首页大图轮播（每 5 秒换一张） ---------- */
   function initHeroSlides() {
-    var wrap = $("[data-hero-slides]");
+    const wrap = $("[data-hero-slides]");
     if (!wrap) return;
-
-    var slides = $$(".hero-slide", wrap);
-    if (slides.length < 2) return; // 只有一张就不用轮播
-
-    // 系统开了「减少动态效果」就不轮播，停在第一张（CSS 里也关掉了过渡）
-    var reduce =
-      window.matchMedia &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduce) return;
-
-    var INTERVAL = 5000;
-    var index = 0;
-    var timer = null;
-
-    function show(next) {
-      slides[index].classList.remove("is-active");
-      index = (next + slides.length) % slides.length;
-      slides[index].classList.add("is-active");
+    const nav = $(".site-nav");
+    const updateNav = () => nav.classList.toggle("floating", window.scrollY < 40);
+    updateNav();
+    window.addEventListener("scroll", updateNav, {passive:true});
+    const slides = $$(".scene", wrap);
+    if (slides.length < 2) {
+      $(".film-controls").hidden = true;
+      return;
     }
-
-    function start() {
-      if (timer) return;
-      timer = setInterval(function () {
-        show(index + 1);
-      }, INTERVAL);
+    let index = 0, timer, touch, visible = true;
+    let paused = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const play = $(".play", wrap);
+    function schedule() {
+      clearTimeout(timer);
+      play.textContent = paused ? "▷" : "Ⅱ";
+      play.setAttribute("aria-label", paused ? "播放轮播" : "暂停轮播");
+      if (!paused && visible && !document.hidden && !document.body.classList.contains("has-gate"))
+        timer = setTimeout(() => move(1), Number(wrap.dataset.interval));
     }
-
-    function stop() {
-      if (!timer) return;
-      clearInterval(timer);
-      timer = null;
+    function move(step) {
+      index = (index + step + slides.length) % slides.length;
+      slides.forEach((slide, n) => {
+        slide.classList.toggle("is-active", n === index);
+        slide.setAttribute("aria-hidden", String(n !== index));
+        slide.tabIndex = n === index ? 0 : -1;
+      });
+      $(".position", wrap).textContent = String(index + 1).padStart(2,"0");
+      schedule();
     }
-
-    start();
-
-    // 切到后台就暂停：省流量，也避免回来时连跳好几张
-    document.addEventListener("visibilitychange", function () {
-      if (document.hidden) {
-        stop();
-      } else {
-        start();
-      }
+    $$(".film-controls [data-step]").forEach(btn => btn.onclick = () => move(+btn.dataset.step));
+    play.onclick = () => { paused = !paused; schedule(); };
+    wrap.addEventListener("focusin", e => {
+      if (e.target.matches(".scene:focus-visible")) { paused = true; schedule(); }
     });
+    wrap.addEventListener("touchstart", e => {
+      touch = e.touches.length === 1 ? e.touches[0] : null;
+    }, {passive:true});
+    wrap.addEventListener("touchend", e => {
+      if (!touch) return;
+      const dx = e.changedTouches[0].clientX - touch.clientX;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(e.changedTouches[0].clientY - touch.clientY))
+        move(dx < 0 ? 1 : -1);
+      touch = null;
+    });
+    document.addEventListener("visibilitychange", schedule);
+    new MutationObserver(schedule).observe(document.body, {attributes:true, attributeFilter:["class"]});
+    if ("IntersectionObserver" in window) new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      schedule();
+    }).observe(wrap);
+    schedule();
   }
 
-  /* ---------- 10. 图片加载完成后淡入 ---------- */
   function initImageFade() {
     $$("img").forEach(function (img) {
       // 轮播图的显隐由 .hero-slide 的 CSS 控制，
       // 这里再写 inline opacity 会把淡入淡出打架（所有图都变成不透明）。
-      if (img.classList.contains("hero-slide")) return;
+      if (img.classList.contains("hero-slide") || img.closest(".reel")) return;
 
       function show() {
         img.style.opacity = "1";
@@ -503,7 +724,7 @@
       }
 
       img.style.opacity = "0";
-      img.style.transition = "opacity .5s ease";
+      img.style.transition = "opacity .5s ease, transform .9s var(--ease)";
       img.addEventListener("load", show);
       img.addEventListener("error", show);
 
